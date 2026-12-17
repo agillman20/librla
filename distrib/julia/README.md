@@ -1,5 +1,9 @@
 # librla - Randomized Linear Algebra Library
 
+[![Tests](https://github.com/agillman20/librla/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/agillman20/librla/actions/workflows/tests.yml)
+[![codecov](https://codecov.io/gh/agillman20/librla/graph/badge.svg?flag=julia)](https://codecov.io/gh/agillman20/librla)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23029492.svg)](https://doi.org/10.5281/zenodo.23029492)
+
 A unified, multi-language library implementing randomized algorithms for low-rank matrix factorizations of both real and complex matrices. The library provides efficient sketching-based methods for large-scale matrix decompositions with consistent APIs across Python, MATLAB/Octave, and Julia.
 
 ## Features
@@ -16,15 +20,19 @@ All algorithms support both **tolerance mode** (rtol < 1) for adaptive rank sele
 | `id_sketch` | Interpolative decomposition via randomized sketching |
 | `id_qrpiv` | Interpolative decomposition via deterministic QR pivoting |
 
-### LinearOperator Support
+### Linear Operator Support
 
-All algorithms support **LinearOperator** abstraction for matrix-free computation:
+All algorithms accept matrix-free operators from the Julia ecosystem:
 
-- **Dense matrices** - Standard NumPy/MATLAB/Julia arrays
-- **Explicit LinearOperators** - Matrix wrappers with unified interface
-- **Matrix-free LinearOperators** - Function handles for `A*x` and `A'*x` operations only
+- **Matrices** - any `AbstractMatrix` (dense, sparse, ...)
+- **Operators** - anything that defines `size`, `eltype`, `adjoint` and
+  `mul!(Y, A, X)`, e.g. `LinearOperator` from
+  [LinearOperators.jl](https://github.com/JuliaSmoothOptimizers/LinearOperators.jl)
+  or `LinearMap` from [LinearMaps.jl](https://github.com/JuliaLinearAlgebra/LinearMaps.jl)
 
-Matrix-free operators enable sketching of **implicit matrices** (FFT, convolution, Toeplitz, circulant, etc.) without explicit storage.
+Matrix-free operators let you sketch a matrix that is available only through products with
+A and A', for example a product of factors that is never formed, or a discretized integral
+operator with a smooth kernel.
 
 ### Method Options for ID
 
@@ -35,6 +43,21 @@ The `id_sketch` and `id_qrpiv` functions support three methods for computing the
 | `'fast'` | Triangular solve (fastest, default) |
 | `'svd'` | SVD-based pseudoinverse |
 | `'lstsq'` | Least-squares from original A (most accurate, slowest) |
+
+### Related Julia Packages
+
+[LowRankApprox.jl](https://github.com/JuliaLinearAlgebra/LowRankApprox.jl)
+covers more ground: adaptive partial QR, ID, SVD, Hermitian eigen- and CUR
+decompositions, with several sketch types (Gaussian, random subset, SRFT,
+sparse) and its own matrix-free operator type.
+[RandomizedLinAlg.jl](https://github.com/JuliaLinearAlgebra/RandomizedLinAlg.jl)
+provides fixed-rank randomized SVD and Hermitian eigendecomposition, plus
+randomized norm and condition-number estimates. LibRLA is narrower: five
+routines with the same API, defaults and conventions as its Python and
+MATLAB/Octave versions, and a citable reference implementation. Choose LibRLA
+when you want the same algorithms and API in Julia, Python and MATLAB or want
+to cite the code, and
+LowRankApprox.jl when you need other factorizations or fast structured sketches.
 
 ## Quick Start
 
@@ -134,26 +157,42 @@ For matrices with slowly decaying singular values (small spectral gap), use **po
 U, s, Vt = svd_sketch(A, 20, power_iter=2)
 ```
 
-## LinearOperator Usage
+## Linear Operator Usage
 
-Create matrix-free operators for implicit matrices:
-
-### Julia
-
-Julia uses the custom `LinearOperator` type:
+LibRLA has no operator type of its own; it uses an operator only through
+`size`, `eltype`, `adjoint` and `mul!`. With
+[LinearOperators.jl](https://github.com/JuliaSmoothOptimizers/LinearOperators.jl),
+products are 5-argument in-place functions `y = α*op(A)*x + β*y`, and `x` is a
+block of columns, so a product that handles matrices runs at BLAS3 speed:
 
 ```julia
-# Create LinearOperator
-n = 1000
-matvec_fun(x) = fft(x)
-rmatvec_fun(x) = ifft(x)
-A_op = LinearOperator(matvec_fun, rmatvec_fun, n, n; dtype=ComplexF64)
+using LibRLA, LinearAlgebra, LinearOperators
 
-# Use with librla
-Q, flag, diagR = orth_sketch(A_op, 20)
+# A = B*C has rank 20 and is never formed; each product costs O((m+n)k)
+m, n, k = 2000, 1000, 20
+B = randn(m, k)
+C = randn(k, n)
+
+A_op = LinearOperator(Float64, m, n, false, false,
+                      (y, x, α, β) -> mul!(y, B, C * x, α, β),     # A * x
+                      nothing,
+                      (y, x, α, β) -> mul!(y, C', B' * x, α, β))   # A' * x
+
+U, s, Vt = svd_sketch(A_op, 20)   # rank mode
+# A = U * diagm(s) * Vt to round-off
 ```
 
-**Note:** Matrix-free LinearOperators support both modes. In tolerance mode
+With [LinearMaps.jl](https://github.com/JuliaLinearAlgebra/LinearMaps.jl),
+out-of-place closures work as with scipy's `LinearOperator`, but each block
+product is applied one column at a time:
+
+```julia
+using LinearMaps
+A_op = LinearMap(x -> B * (C * x), y -> C' * (B' * y), m, n)
+U, s, Vt = svd_sketch(A_op, 20)
+```
+
+**Note:** Matrix-free operators support both modes. In tolerance mode
 (rtol < 1) the deterministic fallback may materialize the operator as a dense
 matrix, one matvec per column (O(n) matvecs) — prefer rank mode when that cost
 is unacceptable.
@@ -232,7 +271,7 @@ The demo suite provides examples for:
 |------|-------------|
 | demo01_basic | Basic ID algorithms (id_sketch, id_qrpiv) |
 | demo02_svd | SVD and QR sketching |
-| demo03_linop | LinearOperator abstraction |
+| demo03_linop | Matrix-free operators (needs LinearOperators.jl) |
 | demo04_power | Power iteration effects |
 | demo05_methods | T computation methods comparison |
 

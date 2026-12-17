@@ -1,5 +1,7 @@
 # librla - Randomized Linear Algebra Library
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23029492.svg)](https://doi.org/10.5281/zenodo.23029492)
+
 A unified, multi-language library implementing randomized algorithms for low-rank matrix factorizations of both real and complex matrices. The library provides efficient sketching-based methods for large-scale matrix decompositions with consistent APIs across Python, MATLAB/Octave, and Julia.
 
 ## Features
@@ -24,7 +26,9 @@ All algorithms support **LinearOperator** abstraction for matrix-free computatio
 - **Explicit LinearOperators** - Matrix wrappers with unified interface
 - **Matrix-free LinearOperators** - Function handles for `A*x` and `A'*x` operations only
 
-Matrix-free operators enable sketching of **implicit matrices** (FFT, convolution, Toeplitz, circulant, etc.) without explicit storage.
+Matrix-free operators let you sketch a matrix that is available only through products with
+A and A', for example a product of factors that is never formed, or a discretized integral
+operator with a smooth kernel.
 
 ### Method Options for ID
 
@@ -156,8 +160,7 @@ distrib/
 ├── julia/
 │   ├── Project.toml       # Julia package metadata (package LibRLA)
 │   ├── src/
-│   │   ├── LibRLA.jl      # Main library
-│   │   └── LinearOperator.jl  # Matrix-free operator type
+│   │   └── LibRLA.jl      # Main library
 │   ├── test/
 │   │   ├── test_utils.jl  # Test utilities
 │   │   └── test*.jl       # Test suite (test_id, test_svd, test_qr, test_orth, test_all)
@@ -172,7 +175,7 @@ distrib/
 
 | Language | Requirements |
 |----------|-------------|
-| Python | Python 3.9+, NumPy >= 1.20, SciPy >= 1.7 |
+| Python | Python 3.10+, NumPy >= 1.20, SciPy >= 1.7 |
 | MATLAB | R2018a or later, OR Octave 6.0+ |
 | Julia | 1.10 or later (LinearAlgebra, Random standard libraries) |
 

@@ -1,10 +1,11 @@
-# test_linop.jl - LinearOperator, wide-matrix, and method="svd" regression tests
+# test_linop.jl - Linear operator, wide-matrix, and method="svd" regression tests
 #
 # Covers code paths not exercised by test_id/test_svd/test_qr/test_orth:
-#   - Explicit LinearOperator (from_matrix — .matrix attribute attached)
-#   - Matrix-free LinearOperator (matvec/rmatvec closures only)
+#   - LinearOperators.jl: matrix wrapper and 5-argument in-place products
+#   - LinearMaps.jl: out-of-place closures (applied one column at a time)
 #   - Wide matrices (m < n), which trigger svd_sketch's transpose branch
 #   - id_sketch / id_qrpiv with method="svd" and method="lstsq"
+#   - Integer rank argument (rtol = 10 vs 10.0)
 #
 # Usage:
 #     julia --project=.. test_linop.jl
@@ -20,28 +21,38 @@ using Printf
 using Random
 using SparseArrays
 
-using LibRLA: orth_sketch, qr_sketch, svd_sketch, id_sketch, id_qrpiv,
-              LinearOperator, from_matrix
+using LinearMaps: LinearMap
+using LinearOperators: LinearOperator
+
+using LibRLA: orth_sketch, qr_sketch, svd_sketch, id_sketch, id_qrpiv
 
 export test
 
 
+# Matrix-free operator from in-place products, called once per block
 function wrap_matfree(M)
     m, n = size(M)
-    T = eltype(M)
-    return LinearOperator(x -> M * x, x -> M' * x, m, n;
-                          dtype=T, is_complex=(T <: Complex))
+    return LinearOperator(eltype(M), m, n, false, false,
+                          (y, x, α, β) -> mul!(y, M, x, α, β),
+                          nothing,
+                          (y, x, α, β) -> mul!(y, M', x, α, β))
 end
+
+# Matrix-free operator from out-of-place closures, as with scipy
+wrap_linmap(M) = LinearMap{eltype(M)}(x -> M * x, x -> M' * x, size(M)...)
+
+operator_variants(M) = [("dense",    M),
+                        ("explicit", LinearOperator(M)),
+                        ("matfree",  wrap_matfree(M)),
+                        ("linmap",   wrap_linmap(M))]
 
 
 function check_orth(M, k, label, errors)
     # Rank mode returns the oversampled basis: rank + extra_samples (12)
     # buffer columns, capped by the number of rows
     k_expected = min(k + 12, size(M, 1))
-    for (variant, A) in [("dense", M),
-                         ("explicit", from_matrix(M)),
-                         ("matfree",  wrap_matfree(M))]
-        Q, flag, _ = orth_sketch(A, Float64(k))
+    for (variant, A) in operator_variants(M)
+        Q, flag, _ = orth_sketch(A, k)
         ortho = size(Q, 2) > 0 ? norm(Q' * Q - I) : 0.0
         ok = (flag == 0) && (size(Q, 2) == k_expected) && (ortho < 1e-10)
         status = ok ? "PASS" : "FAIL"
@@ -54,10 +65,8 @@ end
 
 function check_qr(M, k, label, errors)
     normM = norm(M)
-    for (variant, A) in [("dense", M),
-                         ("explicit", from_matrix(M)),
-                         ("matfree",  wrap_matfree(M))]
-        Q, R, p = qr_sketch(A, Float64(k))
+    for (variant, A) in operator_variants(M)
+        Q, R, p = qr_sketch(A, k)
         err = norm(M[:, p] - Q * R) / normM
         ortho = norm(Q' * Q - I)
         ok = (size(Q, 2) == k) && (ortho < 1e-10)
@@ -74,10 +83,8 @@ function check_svd(M, k, label, errors)
     s_true = svdvals(M)
     err_opt = k < length(s_true) ? norm(s_true[(k+1):end]) / normM : 0.0
     tol = max(4.0 * err_opt, 1e-10)
-    for (variant, A) in [("dense", M),
-                         ("explicit", from_matrix(M)),
-                         ("matfree",  wrap_matfree(M))]
-        U, s, Vt = svd_sketch(A, Float64(k))
+    for (variant, A) in operator_variants(M)
+        U, s, Vt = svd_sketch(A, k)
         err = norm(M - U * Diagonal(s) * Vt) / normM
         ortho_U = norm(U' * U - I)
         ortho_V = norm(Vt * Vt' - I)
@@ -95,7 +102,7 @@ function check_id(M, k, label, errors)
     m, n = size(M)
     for (fn_name, fn) in [("id_sketch", id_sketch), ("id_qrpiv", id_qrpiv)]
         for method in ["fast", "svd", "lstsq"]
-            kk, piv, T = fn(M, Float64(k); method=method)
+            kk, piv, T = fn(M, k; method=method)
             err = if !isempty(T) && kk < n
                 A_skel = M[:, piv[(kk+1):end]]
                 A_basis = M[:, piv[1:kk]]
@@ -142,6 +149,41 @@ function check_rng_kwarg(errors)
 end
 
 
+function check_int_rank(errors)
+    # An integer rank (svd_sketch(A, 10)) must give results identical to the
+    # same rank passed as a float (svd_sketch(A, 10.0)), same seed.
+    println("\n--- Int rank == Float64 rank ---")
+    k = 10
+    seeded(f, A, r; kw...) = f(A, r; rng=MersenneTwister(7), kw...)
+    cases = Any[
+        ("orth_sketch", (A, r) -> seeded(orth_sketch, A, r)),
+        ("qr_sketch  ", (A, r) -> seeded(qr_sketch, A, r)),
+        ("svd_sketch ", (A, r) -> seeded(svd_sketch, A, r)),
+    ]
+    for meth in ["fast", "svd", "lstsq"]
+        push!(cases, ("id_sketch $(rpad(meth, 5))",
+                      (A, r) -> seeded(id_sketch, A, r; method=meth)))
+        push!(cases, ("id_qrpiv  $(rpad(meth, 5))",
+                      (A, r) -> id_qrpiv(A, r; method=meth)))
+    end
+    for (shape, M) in [("tall", randn(120, 40) * randn(40, 80)),
+                       ("wide", randn(80, 40) * randn(40, 120))]
+        for (name, f) in cases
+            ok = false
+            msg = ""
+            try
+                ok = f(M, k) == f(M, Float64(k))
+                ok || (msg = "results differ")
+            catch e
+                msg = string(typeof(e))
+            end
+            @printf("  [%s] %s %s rank=%d\n", ok ? "PASS" : "FAIL", name, shape, k)
+            ok || push!(errors, "int rank $name $shape ($msg)")
+        end
+    end
+end
+
+
 function check_power_iter(errors)
     # Regression: rank mode with power_iter >= 1 where block_size = rank +
     # extra_samples exceeds n. The intermediate sketch inside _power_iteration
@@ -151,18 +193,16 @@ function check_power_iter(errors)
     m, n, k = 50, 10, 6              # block_size = k + 12 = 18 > n = 10
     M = randn(m, k) * randn(k, n)    # exact rank k
     normM = norm(M)
-    for (variant, A) in [("dense", M),
-                         ("explicit", from_matrix(M)),
-                         ("matfree",  wrap_matfree(M))]
+    for (variant, A) in operator_variants(M)
         ok = false
         err = NaN
         msg = ""
         try
-            Q0, flag, _ = orth_sketch(A, Float64(k); power_iter=2)
-            U, s, Vt = svd_sketch(A, Float64(k); power_iter=2)
+            Q0, flag, _ = orth_sketch(A, k; power_iter=2)
+            U, s, Vt = svd_sketch(A, k; power_iter=2)
             err = norm(M - U * Diagonal(s) * Vt) / normM
-            Q, R, p = qr_sketch(A, Float64(k); power_iter=2)
-            kk, piv, T = id_sketch(A, Float64(k); power_iter=2)
+            Q, R, p = qr_sketch(A, k; power_iter=2)
+            kk, piv, T = id_sketch(A, k; power_iter=2)
             # orth_sketch returns the oversampled basis; the buffer is capped
             # at n by the power-iteration orthonormalization, so only require
             # at least k columns here. svd/qr/id must still return exactly k.
@@ -214,7 +254,7 @@ function check_overrank_id(errors)
                 ok = false
                 err = NaN
                 try
-                    k, piv, T = fn(A, Float64(r); method=meth)
+                    k, piv, T = fn(A, r; method=meth)
                     Arec = zeros(eltype(A), m, n)
                     Arec[:, piv[1:k]] = A[:, piv[1:k]]
                     Arec[:, piv[(k+1):end]] = A[:, piv[1:k]] * T
@@ -248,7 +288,9 @@ function check_matfree_tol(errors)
         try
             U, s, Vt = svd_sketch(wrap_matfree(M), rtol)
             err = norm(M - U * diagm(s) * Vt) / norm(M)
-            ok = (length(s) == k_true) && (err < 10 * rtol)
+            U2, s2, Vt2 = svd_sketch(wrap_linmap(M), rtol)
+            err = max(err, norm(M - U2 * diagm(s2) * Vt2) / norm(M))
+            ok = (length(s) == k_true) && (length(s2) == k_true) && (err < 10 * rtol)
             ok || (msg = "wrong rank/err")
         catch e
             msg = string(typeof(e))
@@ -282,7 +324,7 @@ end
 
 
 function check_sparse_backed(errors)
-    # Regression: sparse-backed operators (from_matrix of a SparseMatrixCSC)
+    # Regression: sparse-backed operators (LinearOperator of a SparseMatrixCSC)
     # and raw sparse matrices. _get_matrix materializes them densely, so the
     # dense LAPACK paths (id_qrpiv, lstsq, full QR/SVD fallback) no longer
     # crash on a sparse backing matrix.
@@ -290,7 +332,7 @@ function check_sparse_backed(errors)
     # Genuinely rank-5 sparse matrix: product of two sparse factors
     S = sprandn(120, 5, 0.4) * sprandn(5, 60, 0.4)
     D = Matrix(S)
-    A = from_matrix(S)
+    A = LinearOperator(S)
 
     cases = [
         ("id_qrpiv tol       ", () -> id_qrpiv(A, 1e-6)[1], 5),
@@ -321,7 +363,7 @@ function check_sparse_backed(errors)
 
     # Full-rank sparse: forces the dense QR/SVD fallback
     Sf = sparse(randn(40, 30))
-    Af = from_matrix(Sf)
+    Af = LinearOperator(Sf)
     ok = false
     msg = ""
     try
@@ -364,6 +406,7 @@ function test()
     end
 
     check_rng_kwarg(errors)
+    check_int_rank(errors)
     check_power_iter(errors)
     check_overrank_id(errors)
     check_zero_tol_rank(errors)
