@@ -37,7 +37,7 @@ from scipy import linalg
 from numpy.linalg import norm
 from scipy.sparse.linalg import LinearOperator
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 
 # --------------------------------------------------------------
 # 1. Orthogonal sketch

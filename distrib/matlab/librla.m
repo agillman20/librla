@@ -41,7 +41,7 @@ function v = version()
 % Returns the release version as a 'major.minor.patch' char vector. The Python
 % (librla.__version__) and Julia (pkgversion(LibRLA)) ports carry the same
 % number; CI checks that all three agree.
-  v = '1.2.1';
+  v = '1.2.2';
 end
 
 function [Q, flag, diagR] = orth_sketch(A, rtol, varargin)
