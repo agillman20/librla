@@ -1,7 +1,7 @@
 name = "LibRLA"
 uuid = "ba713e2a-2506-422a-af28-45394616da81"
 authors = ["Adrianna Gillman", "Zydrunas Gimbutas"]
-version = "1.2.1"
+version = "1.2.2"
 
 [deps]
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"

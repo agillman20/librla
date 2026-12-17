@@ -20,8 +20,6 @@ Try changing the CONFIGURATION parameters below to experiment!
 
 Author: Adrianna Gillman, Zydrunas Gimbutas
 SPDX-License-Identifier: MIT
-Version: 1.2.1
-Date: July 30, 2026
 Assisted by: Claude Code (Anthropic)
 """
 
@@ -127,7 +125,7 @@ function main()
 
         for (jdx, power_iter) in enumerate(POWER_ITER_LIST)
             elapsed = @elapsed begin
-                U, s, Vt = svd_sketch(A, Float64(k);
+                U, s, Vt = svd_sketch(A, k;
                                       power_iter=power_iter,
                                       extra_samples=extra_samples)
             end

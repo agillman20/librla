@@ -15,8 +15,6 @@ Try changing the CONFIGURATION parameters below to experiment!
 
 Author: Adrianna Gillman, Zydrunas Gimbutas
 SPDX-License-Identifier: MIT
-Version: 1.2.1
-Date: July 30, 2026
 Assisted by: Claude Code (Anthropic)
 """
 
@@ -81,7 +79,7 @@ function main()
     println("   Returns U, s, Vt where A ≈ U * diagm(s) * Vt")
 
     elapsed = @elapsed begin
-        U, s, Vt = svd_sketch(A, Float64(k))
+        U, s, Vt = svd_sketch(A, k)
     end
 
     err = svd_error(A, U, s, Vt)
@@ -108,7 +106,7 @@ function main()
     println("   Returns Q, R, piv where A[:, piv] ≈ Q * R")
 
     elapsed2 = @elapsed begin
-        Q, R, piv = qr_sketch(A, Float64(k))
+        Q, R, piv = qr_sketch(A, k)
     end
 
     # Reconstruct: A[:, piv] = Q * R

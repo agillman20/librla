@@ -19,8 +19,6 @@ Try changing the CONFIGURATION parameters below to experiment!
 
 Author: Adrianna Gillman, Zydrunas Gimbutas
 SPDX-License-Identifier: MIT
-Version: 1.2.1
-Date: July 30, 2026
 Assisted by: Claude Code (Anthropic)
 """
 
@@ -109,7 +107,7 @@ function main()
         end
 
         elapsed = @elapsed begin
-            k_out, piv, T = id_sketch(A, Float64(k); method=method)
+            k_out, piv, T = id_sketch(A, k; method=method)
         end
 
         err = id_error(A, k_out, piv, T)
