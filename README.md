@@ -1,5 +1,7 @@
 # librla - Randomized Linear Algebra Library
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23029492.svg)](https://doi.org/10.5281/zenodo.23029492)
+
 A unified, multi-language library implementing randomized algorithms for low-rank matrix factorizations of both real and complex matrices. The library provides efficient sketching-based methods for large-scale matrix decompositions with consistent APIs across Python, MATLAB/Octave, and Julia.
 
 ## Features
@@ -173,7 +175,7 @@ distrib/
 
 | Language | Requirements |
 |----------|-------------|
-| Python | Python 3.9+, NumPy >= 1.20, SciPy >= 1.7 |
+| Python | Python 3.10+, NumPy >= 1.20, SciPy >= 1.7 |
 | MATLAB | R2018a or later, OR Octave 6.0+ |
 | Julia | 1.10 or later (LinearAlgebra, Random standard libraries) |
 
